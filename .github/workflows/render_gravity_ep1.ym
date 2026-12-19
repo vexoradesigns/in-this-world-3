@@ -1,0 +1,84 @@
+name: Render In This World 4 - Ep1 Gravity
+on:
+  workflow_dispatch:
+jobs:
+  render:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { id: '00', range: '0-225' }
+          - { id: '01', range: '226-451' }
+          - { id: '02', range: '452-677' }
+          - { id: '03', range: '678-903' }
+          - { id: '04', range: '904-1129' }
+          - { id: '05', range: '1130-1355' }
+          - { id: '06', range: '1356-1581' }
+          - { id: '07', range: '1582-1807' }
+          - { id: '08', range: '1808-2033' }
+          - { id: '09', range: '2034-2259' }
+          - { id: '10', range: '2260-2485' }
+          - { id: '11', range: '2486-2711' }
+          - { id: '12', range: '2712-2937' }
+          - { id: '13', range: '2938-3163' }
+          - { id: '14', range: '3164-3389' }
+          - { id: '15', range: '3390-3615' }
+          - { id: '16', range: '3616-3841' }
+          - { id: '17', range: '3842-4067' }
+          - { id: '18', range: '4068-4293' }
+          - { id: '19', range: '4294-4501' }
+    steps:
+      - uses: actions/checkout@v4
+      - run: unzip -q -o gravity_ep1.zip
+      - uses: actions/setup-node@v4
+        with: { node-version: 20 }
+      - name: System libraries for the browser
+        run: sudo apt-get update && sudo apt-get install -y libnss3 libdbus-1-3 libatk1.0-0 libasound2t64 libxrandr2 libxkbcommon-dev libxfixes3 libxcomposite1 libxdamage1 libgbm-dev libcups2 libatk-bridge2.0-0
+      - run: npm install --no-audit --no-fund
+      - name: Render frames ${{ matrix.range }}
+        run: |
+          mkdir -p out
+          npx remotion render src/index.ts Final out/g1_chunk_${{ matrix.id }}.mp4 --props=projects/gravity-ep1/final.json --frames=${{ matrix.range }} --gl=swangle --concurrency=2 --codec=h264 --crf=15 --pixel-format=yuv420p --muted --timeout=300000
+      - uses: actions/upload-artifact@v4
+        with:
+          name: g1_chunk_${{ matrix.id }}
+          path: out/g1_chunk_${{ matrix.id }}.mp4
+          retention-days: 3
+  join:
+    needs: render
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: unzip -q -o gravity_ep1.zip
+      - uses: actions/download-artifact@v4
+        with:
+          path: chunks
+          pattern: g1_chunk_*
+      - name: Install ffmpeg
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - name: Join the pieces and add the sound
+        run: |
+          set -x
+          mkdir -p out
+          ls chunks/*/g1_chunk_*.mp4 | wc -l
+          for f in $(ls chunks/*/g1_chunk_*.mp4 | sort); do echo "file '$PWD/$f'"; done > list.txt
+          ffmpeg -y -f concat -safe 0 -i list.txt -c copy video_only.mp4
+          ffmpeg -y -i video_only.mp4 -i public/audio/gravity-ep1.wav -map 0:v -map 1:a -c:v copy -c:a aac -b:a 192k out/Gravity_Switches_Off_At_Midnight.mp4
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Gravity_Switches_Off_At_Midnight_FINAL_MP4
+          path: out/Gravity_Switches_Off_At_Midnight.mp4
+          retention-days: 14
+      - name: Extra smooth 60 fps version (optional, can fail without harming the main file)
+        continue-on-error: true
+        timeout-minutes: 90
+        run: |
+          ffmpeg -y -i out/Gravity_Switches_Off_At_Midnight.mp4 -vf "minterpolate=fps=60:mi_mode=mci:mc_mode=obmc:me_mode=bidir:vsbmc=1:scd=fdiff:scd_threshold=8" -c:v libx264 -preset veryfast -crf 17 -pix_fmt yuv420p -c:a copy out/Gravity_Switches_Off_At_Midnight_60fps.mp4
+      - uses: actions/upload-artifact@v4
+        continue-on-error: true
+        with:
+          name: Gravity_Switches_Off_At_Midnight_60fps_MP4
+          path: out/Gravity_Switches_Off_At_Midnight_60fps.mp4
+          retention-days: 14
