@@ -1,0 +1,67 @@
+name: Render The Bell Ep3
+on:
+  workflow_dispatch:
+jobs:
+  render:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { id: '00', range: '0-136' }
+          - { id: '01', range: '137-273' }
+          - { id: '02', range: '274-410' }
+          - { id: '03', range: '411-547' }
+          - { id: '04', range: '548-684' }
+          - { id: '05', range: '685-821' }
+          - { id: '06', range: '822-958' }
+          - { id: '07', range: '959-1095' }
+          - { id: '08', range: '1096-1232' }
+          - { id: '09', range: '1233-1369' }
+          - { id: '10', range: '1370-1506' }
+          - { id: '11', range: '1507-1643' }
+          - { id: '12', range: '1644-1780' }
+          - { id: '13', range: '1781-1906' }
+    steps:
+      - uses: actions/checkout@v4
+      - run: unzip -q -o bell_ep3.zip
+      - uses: actions/setup-node@v4
+        with: { node-version: 20 }
+      - name: System libraries for the browser
+        run: sudo apt-get update && sudo apt-get install -y libnss3 libdbus-1-3 libatk1.0-0 libasound2t64 libxrandr2 libxkbcommon-dev libxfixes3 libxcomposite1 libxdamage1 libgbm-dev libcups2 libatk-bridge2.0-0
+      - run: npm install --no-audit --no-fund
+      - name: Render frames ${{ matrix.range }}
+        run: |
+          mkdir -p out
+          npx remotion render src/index.ts Final out/b3_chunk_${{ matrix.id }}.mp4 --props=projects/bell3/final.json --frames=${{ matrix.range }} --gl=swangle --scale=1.5 --concurrency=2 --codec=h264 --crf=15 --pixel-format=yuv420p --muted --timeout=300000
+      - uses: actions/upload-artifact@v4
+        with:
+          name: b3_chunk_${{ matrix.id }}
+          path: out/b3_chunk_${{ matrix.id }}.mp4
+          retention-days: 3
+  join:
+    needs: render
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: unzip -q -o bell_ep3.zip
+      - uses: actions/download-artifact@v4
+        with:
+          path: chunks
+          pattern: b3_chunk_*
+      - name: Install ffmpeg
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - name: Join the pieces and add the sound
+        run: |
+          set -x
+          mkdir -p out
+          ls chunks/*/b3_chunk_*.mp4 | wc -l
+          for f in $(ls chunks/*/b3_chunk_*.mp4 | sort); do echo "file '$PWD/$f'"; done > list.txt
+          ffmpeg -y -f concat -safe 0 -i list.txt -c copy video_only.mp4
+          ffmpeg -y -i video_only.mp4 -i public/audio/bell3.wav -map 0:v -map 1:a -c:v copy -c:a aac -b:a 192k out/The_Bell_Ep3.mp4
+      - uses: actions/upload-artifact@v4
+        with:
+          name: The_Bell_Ep3_FINAL_MP4
+          path: out/The_Bell_Ep3.mp4
+          retention-days: 14
